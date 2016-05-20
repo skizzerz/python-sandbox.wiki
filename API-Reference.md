@@ -1,15 +1,13 @@
 This page details the sandbox API; that is, the API used for the parent and child processes to communicate. For the reference PHP parent, please check the PHP API page.
 
 ## Creating the child process
-The parent process is responsible for executing the `sandbox` binary as a child process. It should pass along two additional open file descriptors (3 and 4), which are used by the sandbox to communicate with the parent. The sandbox program will send RPCs to the parent on fd 4 and look for their response on fd 3. In addition to these file descriptors, the parent will pass a number of command line arguments to the sandbox, these are `path_to_python memory_limit_bytes cpu_limit_secs [preload_dir]`.
+The parent process is responsible for executing the `sandbox` binary as a child process. It should pass along two additional open file descriptors (3 and 4), which are used by the sandbox to communicate with the parent. The sandbox program will send RPCs to the parent on fd 4 and look for their response on fd 3. In addition to these file descriptors, the parent will pass a number of command line arguments to the sandbox, these are `path_to_python memory_limit_bytes cpu_limit_secs`.
 
 The `path_to_python` argument should be the string path to the python executable, *according to the child*. This path does not need to actually exist on the filesystem, and it is the parent's responsibility to somehow make this file path actually lead to a real python executable. Note that python itself bases its own paths around this path, so if you specify /usr/bin/python, then python will be looking for its libraries in either /usr/lib64 if python is 64-bit or /usr/lib if python is 32-bit (so in other words, it looks in ../lib64 or ../lib). The parent should ensure that these directories lead to python's libraries so that it initializes properly.
 
-The `memory_limit_bytes` and `cpu_limit_secs` are used to curtail the resource usage of the sandbox. A value of 0 can be specified to use default values, which are 200MiB of memory and 5 seconds of CPU time. Note that the memory limit is on the address space of the sandbox, not on the size of the resident set, so making it too low is not recommended as python may have difficulty loading up its builtin modules, especially when `preload_dir` is also set.
+The `memory_limit_bytes` and `cpu_limit_secs` are used to curtail the resource usage of the sandbox. A value of 0 can be specified to use default values, which are 200MiB of memory and 5 seconds of CPU time. Note that the memory limit is on the address space of the sandbox, not on the size of the resident set.
 
-The `preload_dir` argument is optional. If specified, it should point to a *real* path on the filesystem containing .so files to preload before starting up the sandbox. If specified, this will cause the sandbox to load up certain .so files before initializing the sandbox, as it cannot link in those files after initialization is complete. This argument should generally point at the lib-dynload directory inside of python's lib directory. If this is not specified, the parent process must make a pure-python implementation of the json library available or else the sandbox will not function.
-
-Example: `./sandbox /usr/bin/python 0 0 /usr/lib64/python3.5/lib-dynload`
+Example: `./sandbox /usr/bin/python 0 0`
 
 In addition to passing along fds 3 and 4 and specifying the command line arguments, the parent must also specify a small handful of environment variables:
 * PYTHONPATH must include the directory of the sandbox's `lib` directory; in the reference PHP implementation this is /usr/lib/sandbox. These directories should be according to what the sandbox sees, they do not need to actually exist on the filesystem.
