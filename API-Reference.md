@@ -16,6 +16,12 @@ In addition to passing along fds 3 and 4 and specifying the command line argumen
 * LD_PRELOAD must be the *real* location of `libsbpreload.so`, which is generally in the same directory as the `sandbox` binary.
 * It is recommended to define PYTHONDONTWRITEBYTECODE to prevent python from attempting to write .pyc files (if your filesystem abstraction is read-only), and PYTHONNOUSERSITE to prevent python from adding the current user's site-packages directory to PYTHONPATH.
 
+## Running user code
+The sandbox will attempt to load two files from the parent and execute them. These files should comprise any initialization routines the application needs to perform in the sandbox and subsequently the user code. Both of these files are opened via relative paths, however the sandbox does not change directories during init on its own so these files can be provided in the current working directory.
+
+* `init.py` contains application initialization routines. If this file does not exist, no such routines will be executed. This file is executed after the sandbox is started, but before the sandbox sends its `complete_init()` call.
+* `main.py` contains the user code and is run after `complete_init()` is sent. The sandbox will error if this file does not exist.
+
 ## RPC format
 After the sandbox has been started, it will start communicating to the parent process via fds 3 and 4 as described above. The sandbox is incapable of receiving unsolicited messages from the parent, and every message it sends must have exactly one reply. The format generally uses JSON, however during initialization some non-JSON messages must be passed from the parent to the child. Each RPC message forms a single line and is terminated by the newline character ("\n"). The maximum line length for responses is 65535 bytes, including the terminating newline. There is no defined maximum line length for requests, the parent should choose some sane cutoff and also be prepared to receive maliciously-constructed requests that are larger than that cutoff.
 
