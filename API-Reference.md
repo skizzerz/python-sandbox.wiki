@@ -94,7 +94,156 @@ The application can define additional exceptions to be raised by extending the s
 This section documents all system calls and internal sandbox calls that a parent process must implement. System calls use namespace 0 whereas internal sandbox calls use namespace 1.
 
 ### System calls
-Coming soon
+For additional details on how system calls operate and what parameters they take, consult the man pages, e.g. `man 2 open` or `man 2 fcntl`.
+
+#### open
+```c
+open(string path, int flags, int mode = 0)
+```
+The return `code` should be a file descriptor number on success (5 or greater, as the child already has fds 0-4 opened) and -1 upon error (with `errno` set to the appropriate error number). `data` need not be defined. The flags and mode parameters operate the same as they do in `open(2)`, in that they are bitfields of various flags (such as O_RDONLY or O_CLOEXEC) and modes (such as S_IRUSR and S_IRGRP).
+
+This system call can be called with the `raw` parameter, in which case it should return `code errno` (errno is required even if code indicates success).
+
+#### fcntl
+```c
+fcntl(int fd, int cmd, mixed arg = NULL)
+```
+The return `code` should be -1 on error (with `errno` set to the appropriate error number). Only certain commands need be implemented, these are detailed below. The application can implement more than these if it wishes. Unless otherwise specified in the command description, `data` is ignored and need not be defined. At the moment, no commands are implemented on the child side that require `data`. Further down, the various values `arg` can take are defined; if a command is not listed then it does not take an `arg`.
+
+The application *must* implement the following:
+
+* **`F_GETFD`**: Returns the flags of the file descriptor in `code`. This must be correct with regards to the close-on-exec flag matching what a previous open() or fcntl() call specified.
+* **`F_GETFL`**: Returns the mode of the file descriptor in `code`.
+* **`F_DUPFD_CLOEXEC`**: Returns the new file descriptor in `code`.
+
+It is *strongly recommended* that the application additionally implement the following:
+
+* **`F_SETFD`**: Sets the flags of the file descriptor, returning a `code` of 0 to indicate success.
+* **`F_SETFL`**: Sets the mode of the file descriptor, returning a `code` of 0 to indicate success.
+* **`F_DUPFD`**: Returns the new file descriptor in `code`.
+
+Calls other than those described above may not be fully implemented in the sandbox, particularly commands that would require any data to be returned. As such, they need not be implemented on the parent side either, even though the sandbox will pass such calls along.
+
+The `arg` key is an int for the following commands:
+* `F_DUPFD`
+* `F_DUPFD_CLOEXEC`
+* `F_SETFD`
+* `F_SETFL`
+* `F_SETOWN`
+* `F_SETSIG`
+* `F_SETLEASE`
+* `F_NOTIFY`
+* `F_SETPIPE_SZ`
+* `F_ADD_SEALS`
+
+The `arg` key is an object of the following form for the following commands:
+```js
+{"l_type": int, "l_whence": int, "l_start": int, "l_len": int, "l_pid": int}
+```
+* `F_SETLK`
+* `F_SETLKW`
+* `F_GETLK`
+* `F_OFD_SETLK`
+* `F_OFD_SETLKW`
+* `F_OFD_GETLK`
+
+The `arg` key is an object of the following form for the following commands:
+```js
+{"type": int, "pid": int}
+```
+* `F_GETOWN_EX`
+* `F_SETOWN_EX`
+
+#### close
+```c
+close(int fd)
+```
+
+Closes the file descriptor, returning a `code` of 0 upon success and -1 on error (with `errno` set to an appropriate error number). `data` is ignored and need not be defined.
+
+This system call can be called with the `raw` parameter, in which case it should return `code errno` (errno is required even if code indicates success).
+
+#### read
+```c
+read(int fd, int count)
+```
+
+Reads `count` bytes from the file descriptor, returning the number of bytes actually read in `code` upon success and -1 on error (with `errno` set to an appropriate error number). `data` should be a string containing the read bytes, ensure that they are encoded properly (either with escape codes or by base64-encoding data) should it not contain valid JSON characters. If the file descriptor is at EOF, this should return 0 and `data` should be an empty string; it must not be an error to attempt to read an EOF fd. The application is free to return less than count bytes, as long as `code` reflects the actual number of bytes read.
+
+This system call can be called with the `raw` parameter, in which case it should return `code errno data`. errno is required but ignored if code indicates success. data is required but ignored if code indicates an error. data must be base64-encoded if the read is successful and cannot contain spaces. For a raw read, the data string after base64-encoding cannot be longer than 65535 bytes.
+
+#### stat
+```c
+stat(string path)
+```
+
+Returns stat info for the path. `code` should be 0 on success and -1 on error (with `errno` set appropriately). The `data` key should be an object with the following fields:
+```js
+{"st_dev": int, "st_ino": int, "st_mode": int, "st_nlink": int, "st_uid": int, "st_gid": int, "st_rdev": int, "st_size": int, "st_atime": int, "st_mtime": int, "st_ctime": int, "st_blksize": int, "st_blocks": int}
+```
+
+The application is free to fill in the fields however it deems desirable (for example, it may choose to hardcode the returned uid/gid), however the st_size field should reflect the actual size of the file for reading, as Python allocates buffers based on the returned size when preparing to read a file. See `stat(2)` for a description of these fields.
+
+This system call can be called with the `raw` parameter, in which case it should return `code errno st_dev st_ino st_mode st_nlink st_uid st_gid st_rdev st_size st_atime st_mtime st_ctime st_blksize st_blocks`. All fields are required regardless of success or failure.
+
+#### lstat
+```c
+lstat(string path)
+```
+
+Same return values as stat above, however this cannot be called with the `raw` parameter.
+
+#### fstat
+```c
+fstat(int fd)
+```
+
+Same return values as stat above, however this cannot be called with the `raw` parameter.
+
+#### readlink
+```c
+readlink(string path)
+```
+
+On success, `code` is the length of the `data` in bytes, and `data` is a string with the new pathname. On failure, `code` is -1 and an `errno` is appropriately set.
+
+#### openat
+```c
+openat(int dirfd, string pathname, int flags, int mode = 0)
+```
+
+On success, `code` is the new file descriptor. On failure, `code` is -1 and `errno` is appropriately set. The `data` key is ignored.
+
+#### getdents
+```c
+getdents(int fd, int count, int direntsz)
+```
+
+Returns at most count bytes worth of directory entries from the directory fd. The direntsz parameter states how many bytes are taken up by each directory entry not counting the path name itself, so that the application can correctly compute the number of entries it can actually return. If there are no more directory entries to list, `code` should be 0. On failure, `code` should be -1 and and `errno` should be appropriately set. On success, `code` should be any positive value and `data` should be a list of objects which take the following form:
+```js
+{"d_ino": int, "d_name": string, "d_type": int}
+```
+
+The number of results in the array should result in entries totaling count or less bytes being returned (where each entry is calculated to contain `direntsz + strlen(d_name)` bytes; this is *not* the same as how many bytes each JSON object takes up in the response). If using a language where strings are terminated with a trailing null byte, that null byte should not be included in the length of d_name. See `getdents(2)` for more information on the values of the object fields.
+
+#### lseek
+```c
+lseek(int fd, int offset, int whence)
+```
+
+Returns 0 or a positive `code` on success per `lseek(2)` and -1 on failure (with `errno` set appropriately). The `data` key is ignored.
+
+#### dup
+```c
+dup(int oldfd)
+```
+
+Returns the new file descriptor in `code` on success and -1 on failure (with `errno` set appropriately). The `data` key is ignored.
 
 ### Sandbox calls
-Coming soon
+#### complete_init
+```c
+complete_init(void)
+```
+
+This call is meant to signal to the parent that all sandbox initialization has been completed. The parent application can use this as a signal to drop any privileges it may have needed during the initialization process but does not need when running actual user code. Even if the parent does not utilize this call, it must still be implemented. The complete_init call will be called with an empty `args` array. The `data` key is ignored but still must be specified. As this is not a system call, it is possible to raise a python exception by specifying the correct `code`.
